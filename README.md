@@ -45,16 +45,32 @@ We hope this also provides a useful starting point for researchers looking to sc
 
 ### Setup Environment
 
-We will set up the environment using [Anaconda](https://docs.anaconda.com/anaconda/install/index.html). Clone the
-current repo:
+Clone the repo:
 
     git clone https://github.com/vsomnath/flexdock.git
 
-To set up an appropriate environment, navigate to the root of the repository and run the following commands:
+Dependencies are declared in `pyproject.toml` and pinned in `uv.lock`. With
+[uv](https://docs.astral.sh/uv/), from the root of the repository:
 
-    bash build_env.sh
+    uv sync
 
-See [conda documentation](https://conda.io/projects/conda/en/latest/commands/env/create.html) for more information.
+This creates `./.venv` with everything needed for docking inference and
+training. Optional extras:
+
+    uv sync --extra preprocess   # ESM embeddings + ESMFold (scripts/preprocess/)
+    uv sync --extra eval         # posebusters (scripts/evaluate.py)
+    uv sync --all-extras
+
+Prefix commands with `uv run`, or activate the venv with
+`source .venv/bin/activate`.
+
+See **[README_ENV.md](README_ENV.md)** for the full breakdown, including the
+optional `pytraj`/AmberTools dependency and a note on where the SO(3)/torus
+score caches are written.
+
+The older conda recipe in `build_env.sh` is kept for reference, but it omits
+several packages the code imports and pins two others to versions with no
+Python 3.11 wheel.
 
 ## Docking Predictions
 
@@ -94,9 +110,13 @@ python scripts/predict.py \
     --only_nearby_residues_atomic
 ```
 
-Additional command line arguments include (see `default_inference_args.yaml`):
+Additional command line arguments include:
 * `diff_temp_*`: low temperature sampling parameters for different degrees of freedom
 * `initial_noise_std_proportion`: Initial translation noise factor
+
+Run `python scripts/predict.py --help` for the full list; it is the only source
+of inference defaults. (Earlier revisions of this README pointed at a
+`default_inference_args.yaml`, which is not present in the repository.)
 
 
 ## Datasets and Preprocessing
@@ -109,15 +129,15 @@ Additional command line arguments include (see `default_inference_args.yaml`):
 1. To extract ESM embeddings, follow the same steps as DiffDock until the final step.
 In the final step, please run:
 
-        python datasets/esm_embeddings_to_pt.py --cache_individual --output_path data/esm_embeddings
+        python scripts/preprocess/esm_embeddings_to_pt.py --cache_individual --output_path data/esm_embeddings
 
 2. To preprocess the data, run:
 
 ```
-python preprocess_data.py \
+python scripts/preprocess/preprocess_data.py \
     --data_dir [DATA_DIR] \
     --cache_path [CACHE_PATH] \
-    --complexes_file [SPLIT_PATH] \
+    --split_path [SPLIT_PATH] \
     --esm_embeddings_path [ESM_PATH] \
     --num_workers 20
 ```
@@ -130,13 +150,25 @@ We are currently transitioning to a config based system, and only the docking mo
 
 To train the docking model, run
 
-        python train/train_config.py configs/example_config.yaml trainer.devices=1
+        python scripts/train/train_config.py [CONFIG_PATH] trainer.devices=1
+
+The config file is a positional argument, followed by any number of
+`key=value` OmegaConf overrides. No example config currently ships with the
+repository — earlier revisions of this README referenced
+`configs/example_config.yaml`, which is not present.
 
 ### Filtering and Relaxation
 
-To train the filtering and relaxation models, use the provided config in `flexdock_models` and run:
+To train the filtering and relaxation models, run:
 
-        python train/train.py --config [CONFIG_PATH]
+        python scripts/train/train.py filtering [OPTIONS]
+        python scripts/train/train.py relaxation [OPTIONS]
+
+`train.py` dispatches on a required `{docking,filtering,relaxation}`
+subcommand and is configured through flags, not a config file; run
+`python scripts/train/train.py filtering --help` for the list. (Earlier
+revisions of this README showed a `--config [CONFIG_PATH]` flag, which this
+entry point does not accept.)
 
 We expect to have transitioned to the config based system for all models in the next couple of weeks
 
