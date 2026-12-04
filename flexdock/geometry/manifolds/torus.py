@@ -1,9 +1,9 @@
-import os
-
 import numpy as np
 import torch
 
 from lightning.pytorch.utilities import rank_zero_info
+
+from flexdock.geometry.manifolds.cache import load_cache, save_cache
 
 
 # ==============================================================================
@@ -35,17 +35,19 @@ SIGMA_MIN, SIGMA_MAX, SIGMA_N = 3e-3, 2, 5000  # relative to pi
 x = 10 ** np.linspace(np.log10(X_MIN), 0, X_N + 1) * np.pi
 sigma = 10 ** np.linspace(np.log10(SIGMA_MIN), np.log10(SIGMA_MAX), SIGMA_N + 1) * np.pi
 
-if os.path.exists(".torus_p.npy"):
+_CACHE_FILES = [".torus_p.npy", ".torus_score.npy"]
+
+_cached = load_cache(_CACHE_FILES)
+if _cached is not None:
     rank_zero_info("Precomputed score cache found for torus. Loading them...")
-    p_ = np.load(".torus_p.npy")
-    score_ = np.load(".torus_score.npy")
+    p_, score_ = _cached
 else:
     rank_zero_info("Precomputed score cache not found for torus. Precomputing...")
     p_ = p(x, sigma[:, None], N=100)
-    np.save(".torus_p.npy", p_)
-
     score_ = grad(x, sigma[:, None], N=100) / p_
-    np.save(".torus_score.npy", score_)
+    # Written only once both arrays exist, so an interrupt leaves no cache
+    # rather than an unusable half of one.
+    save_cache({".torus_p.npy": p_, ".torus_score.npy": score_})
 
 
 def score(x, sigma):

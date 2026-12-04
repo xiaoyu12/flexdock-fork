@@ -4,11 +4,42 @@ import os
 from rdkit import Chem
 from rdkit.Chem import AllChem
 from rdkit.Geometry import Point3D
-import pytraj as pt
-from posebusters import PoseBusters
 from tempfile import TemporaryDirectory
 
-buster = PoseBusters("dock")
+# pytraj ships with AmberTools and has no wheel for Python 3.11, and PoseBusters
+# is an optional extra. Both are imported lazily so that merely importing this
+# module -- which flexdock.metrics.evaluator does unconditionally -- does not
+# require either. Only bust() itself needs them.
+
+_BUSTER = None
+
+
+def _get_pytraj():
+    try:
+        import pytraj as pt
+    except ImportError as exc:
+        raise ImportError(
+            "pytraj is required to build the conditioning receptor for "
+            "PoseBusters checks, but it is not installed. It ships with "
+            "AmberTools and is not pip-installable on Python 3.11; install it "
+            "with `conda install -c conda-forge ambertools`. Metrics that do "
+            "not call bust() work without it."
+        ) from exc
+    return pt
+
+
+def _get_buster():
+    global _BUSTER
+    if _BUSTER is None:
+        try:
+            from posebusters import PoseBusters
+        except ImportError as exc:
+            raise ImportError(
+                "posebusters is required for bust(). Install the optional "
+                "extra with `uv sync --extra eval`."
+            ) from exc
+        _BUSTER = PoseBusters("dock")
+    return _BUSTER
 
 
 def add_conformer(mol, coords, add_hs: bool = False):
@@ -26,6 +57,12 @@ def add_conformer(mol, coords, add_hs: bool = False):
 
 
 def bust(input_dict):
+    # Resolved outside the try block on purpose: a missing dependency is a
+    # setup error and must surface, not get swallowed into a `return None`
+    # that downstream code mistakes for a failed-but-expected pose.
+    pt = _get_pytraj()
+    buster = _get_buster()
+
     try:
         # TODO: uncomment this later if possible
         # avg_energy_df = pd.read_csv("test_avg_energies.csv").set_index("pdb_id")

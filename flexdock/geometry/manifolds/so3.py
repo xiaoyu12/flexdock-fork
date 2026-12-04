@@ -2,7 +2,6 @@
 Operations and definitions of diffusion processes on SO(3) manifold
 """
 
-import os
 import numpy as np
 import torch
 from scipy.spatial.transform import Rotation
@@ -11,6 +10,8 @@ from typing import Union
 from lightning.pytorch.utilities import rank_zero_info
 
 from geomstats.geometry.special_orthogonal import SpecialOrthogonal
+
+from flexdock.geometry.manifolds.cache import load_cache, save_cache
 
 
 # By default the manifold is on numpy
@@ -72,12 +73,17 @@ def _score(exp, omega, eps, L=2000):  # score of density over SO(3)
     return dSigma / exp
 
 
-if os.path.exists(".so3_omegas_array3.npy"):
+_CACHE_FILES = [
+    ".so3_omegas_array3.npy",
+    ".so3_cdf_vals3.npy",
+    ".so3_score_norms3.npy",
+    ".so3_exp_score_norms3.npy",
+]
+
+_cached = load_cache(_CACHE_FILES)
+if _cached is not None:
     rank_zero_info("Precomputed score cache found for so3. Loading them...")
-    _omegas_array = np.load(".so3_omegas_array3.npy")
-    _cdf_vals = np.load(".so3_cdf_vals3.npy")
-    _score_norms = np.load(".so3_score_norms3.npy")
-    _exp_score_norms = np.load(".so3_exp_score_norms3.npy")
+    _omegas_array, _cdf_vals, _score_norms, _exp_score_norms = _cached
 else:
     rank_zero_info("Precomputed score cache not found for so3. Precomputing...")
     _eps_array = 10 ** np.linspace(np.log10(MIN_EPS), np.log10(MAX_EPS), N_EPS)
@@ -101,10 +107,16 @@ else:
         / np.pi
     )
 
-    np.save(".so3_omegas_array3.npy", _omegas_array)
-    np.save(".so3_cdf_vals3.npy", _cdf_vals)
-    np.save(".so3_score_norms3.npy", _score_norms)
-    np.save(".so3_exp_score_norms3.npy", _exp_score_norms)
+    # Written only once every array exists, so an interrupt leaves no cache
+    # rather than an unusable fraction of one.
+    save_cache(
+        {
+            ".so3_omegas_array3.npy": _omegas_array,
+            ".so3_cdf_vals3.npy": _cdf_vals,
+            ".so3_score_norms3.npy": _score_norms,
+            ".so3_exp_score_norms3.npy": _exp_score_norms,
+        }
+    )
 
 
 def sample(eps, shape=None):
